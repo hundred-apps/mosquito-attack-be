@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model MosquitoPlayerSave {
+  oidcSub            String   @id @map("oidc_sub") @db.VarChar(191)
+  schemaVersion      Int      @default(1) @map("schema_version") @db.UnsignedSmallInt
+  revision           Int      @default(1) @db.UnsignedInt
+  saveData           Json     @map("save_data")
+
+  coins              Int      @default(0) @db.UnsignedInt
+  completedStages    Int      @default(0) @map("completed_stages") @db.UnsignedTinyInt
+  adventureBestScore Int      @default(0) @map("adventure_best_score") @db.UnsignedInt
+  swarmBestScore     Int      @default(0) @map("swarm_best_score") @db.UnsignedInt
+  removeAdsOwned     Boolean  @default(false) @map("remove_ads_owned")
+
+  lastPlatform       String?  @map("last_platform") @db.VarChar(16)
+  lastAppVersion     String?  @map("last_app_version") @db.VarChar(32)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([swarmBestScore], map: "idx_mosquito_saves_swarm_best")
+  @@index([updatedAt], map: "idx_mosquito_saves_updated_at")
+  @@map("mosquito_player_saves")
+}
