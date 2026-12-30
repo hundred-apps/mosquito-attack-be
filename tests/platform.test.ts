@@ -235,6 +235,7 @@ describe("Platform shop & AdMob SSV endpoints", () => {
       platformShopService: new PlatformShopService({ saveService, pointDeductKey: "k" }),
       admobSsvService: new AdmobSsvService({
         adsAppKey: "my-app-key-xyz",
+        adsPrivateKey: "879da9",
         fetchImpl: fetchMock as unknown as typeof fetch,
       }),
     });
@@ -254,6 +255,12 @@ describe("Platform shop & AdMob SSV endpoints", () => {
     expect(fwd.searchParams.get("rewards")).toBe("10");
     expect(fwd.searchParams.get("eventId")).toBe("tx-abc-001");
     expect(fwd.searchParams.get("appKey")).toBe("my-app-key-xyz");
+    expect(fwd.searchParams.get("timestamp")).toBe("1700000000000");
+    const expectedMd5 = crypto
+      .createHash("md5")
+      .update("1700000000000tx-abc-00124310879da9")
+      .digest("hex");
+    expect(fwd.searchParams.get("signature")).toBe(expectedMd5);
 
     // 2. Duplicate transaction_id is deduplicated without forwarding again
     const rDup = await request(app).get(`/v1/mosquito-attack/admob/ssv?${validQuery}`);

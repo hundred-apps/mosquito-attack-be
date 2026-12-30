@@ -27,6 +27,7 @@ function main(): void {
     verifierKeysUrl: env.ADMOB_VERIFIER_KEYS_URL,
     adsRewardUrl: env.TOGU_ADS_REWARD_URL,
     adsAppKey: env.HUNDREDAPPS_ADS_APP_KEY,
+    adsPrivateKey: env.HUNDREDAPPS_ADS_PRIVATE_KEY,
     defaultRewardAmount: env.PLATFORM_AD_REWARD_DEFAULT,
   });
 

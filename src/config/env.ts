@@ -28,6 +28,7 @@ const envSchema = z.object({
     .url()
     .default("https://auth.togu.co.id/api/ads-reward"),
   HUNDREDAPPS_ADS_APP_KEY: z.string().default(""),
+  HUNDREDAPPS_ADS_PRIVATE_KEY: z.string().default(""),
   ADMOB_VERIFIER_KEYS_URL: z
     .string()
     .url()

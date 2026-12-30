@@ -9,6 +9,7 @@ export interface AdmobSsvServiceOptions {
   verifierKeysUrl?: string;
   adsRewardUrl?: string;
   adsAppKey?: string;
+  adsPrivateKey?: string;
   defaultRewardAmount?: number;
   keysCacheTtlMs?: number;
   maxProcessedTransactions?: number;
@@ -41,6 +42,7 @@ export class AdmobSsvService {
   private readonly verifierKeysUrl: string;
   private readonly adsRewardUrl: string;
   private readonly adsAppKey: string;
+  private readonly adsPrivateKey: string;
   private readonly defaultRewardAmount: number;
   private readonly keysCacheTtlMs: number;
   private readonly maxProcessedTransactions: number;
@@ -59,6 +61,7 @@ export class AdmobSsvService {
     this.adsRewardUrl =
       options.adsRewardUrl ?? "https://auth.togu.co.id/api/ads-reward";
     this.adsAppKey = (options.adsAppKey ?? "").trim();
+    this.adsPrivateKey = (options.adsPrivateKey ?? "").trim();
     this.defaultRewardAmount = options.defaultRewardAmount ?? 10;
     this.keysCacheTtlMs = options.keysCacheTtlMs ?? 12 * 60 * 60 * 1000;
     this.maxProcessedTransactions = options.maxProcessedTransactions ?? 10_000;
@@ -162,17 +165,32 @@ export class AdmobSsvService {
       };
     }
 
+    if (!this.adsPrivateKey) {
+      return {
+        httpStatus: 503,
+        body: { ok: false, error: "ADS_PRIVATE_KEY_UNCONFIGURED" },
+      };
+    }
+
     const rewardRaw = Number.parseInt(params.get("reward_amount") ?? "", 10);
     const rewards =
       Number.isInteger(rewardRaw) && rewardRaw > 0
         ? rewardRaw
         : this.defaultRewardAmount;
 
+    const timestamp = params.get("timestamp")?.trim() || String(this.nowImpl());
+    const signature = crypto
+      .createHash("md5")
+      .update(`${timestamp}${transactionId}${userId}${rewards}${this.adsPrivateKey}`)
+      .digest("hex");
+
     const targetUrl = new URL(this.adsRewardUrl);
     targetUrl.searchParams.set("appUserId", userId);
     targetUrl.searchParams.set("rewards", String(rewards));
     targetUrl.searchParams.set("eventId", transactionId);
     targetUrl.searchParams.set("appKey", this.adsAppKey);
+    targetUrl.searchParams.set("timestamp", timestamp);
+    targetUrl.searchParams.set("signature", signature);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -184,6 +202,13 @@ export class AdmobSsvService {
       });
 
       if (!upstream.ok) {
+        const snippet = (await upstream.text().catch(() => ""))
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 160);
+        console.warn(
+          `AdMob SSV upstream ads-reward failed: status=${upstream.status} tx=${transactionId} user=${userId} msg=${snippet}`
+        );
         return {
           httpStatus: 502,
           body: {
