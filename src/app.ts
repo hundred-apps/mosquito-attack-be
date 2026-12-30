@@ -2,14 +2,19 @@ import express, { type Express, type RequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { createSaveRouter } from "./routes/saveRoutes";
+import { createPlatformRouter } from "./routes/platformRoutes";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import type { SaveStore } from "./services/saveService";
+import type { PlatformShopService } from "./services/platformShopService";
+import type { AdmobSsvService } from "./services/admobSsvService";
 
 export interface AppDependencies {
   saveService: SaveStore;
   verifyToken: RequestHandler;
   rateLimiter: RequestHandler;
   checkHealth: () => Promise<boolean>;
+  platformShopService?: PlatformShopService;
+  admobSsvService?: AdmobSsvService;
   corsOrigin?: string;
   trustProxy?: number;
 }
@@ -38,6 +43,18 @@ export function createApp(deps: AppDependencies): Express {
       checkHealth: deps.checkHealth,
     })
   );
+
+  if (deps.platformShopService && deps.admobSsvService) {
+    app.use(
+      "/v1/mosquito-attack",
+      createPlatformRouter({
+        platformShopService: deps.platformShopService,
+        admobSsvService: deps.admobSsvService,
+        verifyToken: deps.verifyToken,
+        rateLimiter: deps.rateLimiter,
+      })
+    );
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

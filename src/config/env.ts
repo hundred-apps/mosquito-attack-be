@@ -14,6 +14,25 @@ const envSchema = z.object({
   RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(30),
   CORS_ORIGIN: z.string().default("*"),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
+  TOGU_POINT_DEDUCT_URL: z
+    .string()
+    .url()
+    .default("https://auth.togu.co.id/api/point-deduct"),
+  TOGU_POINT_BALANCE_URL: z
+    .string()
+    .url()
+    .default("https://auth.togu.co.id/api/point-balance"),
+  TOGU_POINT_DEDUCT_KEY: z.string().default(""),
+  TOGU_ADS_REWARD_URL: z
+    .string()
+    .url()
+    .default("https://auth.togu.co.id/api/ads-reward"),
+  HUNDREDAPPS_ADS_APP_KEY: z.string().default(""),
+  ADMOB_VERIFIER_KEYS_URL: z
+    .string()
+    .url()
+    .default("https://www.gstatic.com/admob/reward/verifier-keys.json"),
+  PLATFORM_AD_REWARD_DEFAULT: z.coerce.number().int().min(1).max(1_000).default(10),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

@@ -3,6 +3,8 @@ import { checkDatabaseHealth, createPrismaClient } from "./db/prisma";
 import { createVerifyToguToken } from "./middleware/verifyToguToken";
 import { createSaveRateLimiter } from "./middleware/rateLimiter";
 import { PrismaSaveService } from "./services/saveService";
+import { PlatformShopService } from "./services/platformShopService";
+import { AdmobSsvService } from "./services/admobSsvService";
 import { createApp } from "./app";
 
 function main(): void {
@@ -15,12 +17,26 @@ function main(): void {
     timeoutMs: env.OIDC_TIMEOUT_MS,
   });
   const rateLimiter = createSaveRateLimiter(env.RATE_LIMIT_PER_MIN);
+  const platformShopService = new PlatformShopService({
+    saveService,
+    pointDeductUrl: env.TOGU_POINT_DEDUCT_URL,
+    pointBalanceUrl: env.TOGU_POINT_BALANCE_URL,
+    pointDeductKey: env.TOGU_POINT_DEDUCT_KEY,
+  });
+  const admobSsvService = new AdmobSsvService({
+    verifierKeysUrl: env.ADMOB_VERIFIER_KEYS_URL,
+    adsRewardUrl: env.TOGU_ADS_REWARD_URL,
+    adsAppKey: env.HUNDREDAPPS_ADS_APP_KEY,
+    defaultRewardAmount: env.PLATFORM_AD_REWARD_DEFAULT,
+  });
 
   const app = createApp({
     saveService,
     verifyToken,
     rateLimiter,
     checkHealth: () => checkDatabaseHealth(prisma),
+    platformShopService,
+    admobSsvService,
     corsOrigin: env.CORS_ORIGIN,
     trustProxy: env.TRUST_PROXY,
   });

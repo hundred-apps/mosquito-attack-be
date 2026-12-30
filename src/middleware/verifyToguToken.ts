@@ -5,6 +5,7 @@ declare global {
   namespace Express {
     interface Request {
       oidcSub?: string;
+      accessToken?: string;
     }
   }
 }
@@ -94,6 +95,7 @@ export function createVerifyToguToken(
     const cachedSub = getCached(key);
     if (cachedSub) {
       req.oidcSub = cachedSub;
+      req.accessToken = accessToken;
       next();
       return;
     }
@@ -139,6 +141,7 @@ export function createVerifyToguToken(
 
       setCached(key, sub);
       req.oidcSub = sub;
+      req.accessToken = accessToken;
       next();
     } catch {
       res.status(503).json({
