@@ -6,7 +6,14 @@ export const PLATFORM_WEAPON_PRICES = {
   wide: 200,
 } as const;
 
+export const PLATFORM_COIN_PACKS = {
+  coins_small: { platformPrice: 10, gameCoins: 50 },
+  coins_medium: { platformPrice: 25, gameCoins: 150 },
+  coins_large: { platformPrice: 50, gameCoins: 350 },
+} as const;
+
 export type PurchasableWeaponKey = keyof typeof PLATFORM_WEAPON_PRICES;
+export type PurchasableCoinPackKey = keyof typeof PLATFORM_COIN_PACKS;
 
 const WEAPON_DISPLAY_NAMES: Record<PurchasableWeaponKey, string> = {
   rapid: "Rapid Blaster",
@@ -21,6 +28,13 @@ export interface PurchaseWeaponInput {
   requestId: string;
 }
 
+export interface PurchaseCoinPackInput {
+  oidcSub: string;
+  accessToken: string;
+  packKey: PurchasableCoinPackKey;
+  requestId: string;
+}
+
 export type PurchaseWeaponResult =
   | {
       status: "ok";
@@ -30,6 +44,26 @@ export type PurchaseWeaponResult =
     }
   | { status: "unconfigured" }
   | { status: "already_owned" }
+  | { status: "insufficient_points"; message: string }
+  | { status: "token_invalid" }
+  | { status: "failed"; message: string };
+
+export type PurchaseCoinPackResult =
+  | {
+      status: "ok";
+      packKey: PurchasableCoinPackKey;
+      gameCoins: number;
+      chargedAmount: number;
+      remainingPoints: number | null;
+    }
+  | { status: "unconfigured" }
+  | { status: "insufficient_points"; message: string }
+  | { status: "token_invalid" }
+  | { status: "failed"; message: string };
+
+type DeductResult =
+  | { status: "ok"; remainingPoints: number | null }
+  | { status: "unconfigured" }
   | { status: "insufficient_points"; message: string }
   | { status: "token_invalid" }
   | { status: "failed"; message: string };
@@ -111,6 +145,52 @@ export class PlatformShopService {
     }
 
     const description = `Mosquito Attack: Unlock ${WEAPON_DISPLAY_NAMES[input.weaponKey]}`;
+    const deducted = await this.deductPlatformPoints(
+      input.accessToken,
+      amount,
+      description,
+      input.requestId
+    );
+    if (deducted.status !== "ok") return deducted;
+
+    return {
+      status: "ok",
+      weaponKey: input.weaponKey,
+      chargedAmount: amount,
+      remainingPoints: deducted.remainingPoints,
+    };
+  }
+
+  async purchaseCoinPack(input: PurchaseCoinPackInput): Promise<PurchaseCoinPackResult> {
+    const pack = PLATFORM_COIN_PACKS[input.packKey];
+    const description = `Mosquito Attack: Buy ${pack.gameCoins} Game Coins`;
+    const deducted = await this.deductPlatformPoints(
+      input.accessToken,
+      pack.platformPrice,
+      description,
+      input.requestId
+    );
+    if (deducted.status !== "ok") return deducted;
+
+    return {
+      status: "ok",
+      packKey: input.packKey,
+      gameCoins: pack.gameCoins,
+      chargedAmount: pack.platformPrice,
+      remainingPoints: deducted.remainingPoints,
+    };
+  }
+
+  private async deductPlatformPoints(
+    accessToken: string,
+    amount: number,
+    description: string,
+    requestId: string
+  ): Promise<DeductResult> {
+    if (!this.pointDeductKey) {
+      return { status: "unconfigured" };
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
@@ -118,7 +198,7 @@ export class PlatformShopService {
       const response = await this.fetchImpl(this.pointDeductUrl, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${input.accessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           "X-Point-Deduct-Key": this.pointDeductKey,
           "Content-Type": "application/json",
           Accept: "application/json",
@@ -126,7 +206,7 @@ export class PlatformShopService {
         body: JSON.stringify({
           amount,
           description,
-          requestId: input.requestId,
+          requestId,
         }),
         signal: controller.signal,
       });
@@ -165,7 +245,15 @@ export class PlatformShopService {
           response.status === 400 ||
           response.status === 409 ||
           response.status === 422;
-        if (looksInsufficient && (lower.includes("point") || lower.includes("coin") || lower.includes("saldo") || lower.includes("balance") || lower.includes("insufficient") || response.status === 402)) {
+        if (
+          looksInsufficient &&
+          (lower.includes("point") ||
+            lower.includes("coin") ||
+            lower.includes("saldo") ||
+            lower.includes("balance") ||
+            lower.includes("insufficient") ||
+            response.status === 402)
+        ) {
           return { status: "insufficient_points", message };
         }
         return { status: "failed", message };
@@ -173,15 +261,10 @@ export class PlatformShopService {
 
       let remainingPoints = extractPointsFromJson(parsed);
       if (remainingPoints === null) {
-        remainingPoints = await this.fetchCurrentBalanceQuietly(input.accessToken);
+        remainingPoints = await this.fetchCurrentBalanceQuietly(accessToken);
       }
 
-      return {
-        status: "ok",
-        weaponKey: input.weaponKey,
-        chargedAmount: amount,
-        remainingPoints,
-      };
+      return { status: "ok", remainingPoints };
     } catch {
       return {
         status: "failed",

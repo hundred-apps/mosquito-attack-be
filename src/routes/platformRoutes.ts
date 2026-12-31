@@ -14,6 +14,11 @@ const purchaseWeaponSchema = z.object({
   requestId: z.string().uuid("requestId must be a valid UUID"),
 });
 
+const purchaseCoinsSchema = z.object({
+  packKey: z.enum(["coins_small", "coins_medium", "coins_large"]),
+  requestId: z.string().uuid("requestId must be a valid UUID"),
+});
+
 export interface PlatformRouterDeps {
   platformShopService: PlatformShopService;
   admobSsvService: AdmobSsvService;
@@ -80,6 +85,82 @@ export function createPlatformRouter(deps: PlatformRouterDeps): Router {
             success: false,
             error: "ALREADY_OWNED",
             message: "You already own this weapon.",
+          });
+          return;
+        case "insufficient_points":
+          res.status(400).json({
+            success: false,
+            error: "INSUFFICIENT_PLATFORM_COINS",
+            message: result.message,
+          });
+          return;
+        case "token_invalid":
+          res.status(401).json({
+            success: false,
+            error: "TOKEN_INVALID",
+            message: "Session expired. Please sign in again.",
+          });
+          return;
+        case "unconfigured":
+          res.status(503).json({
+            success: false,
+            error: "POINT_DEDUCT_UNCONFIGURED",
+            message: "Platform coin purchases are not configured on the server yet.",
+          });
+          return;
+        case "failed":
+          res.status(502).json({
+            success: false,
+            error: "DEDUCT_FAILED",
+            message: result.message,
+          });
+          return;
+      }
+    })
+  );
+
+  router.post(
+    "/shop/purchase-coins",
+    deps.verifyToken,
+    deps.rateLimiter,
+    asyncHandler(async (req, res) => {
+      const parsed = purchaseCoinsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: "VALIDATION_ERROR",
+          message: "Invalid coin pack purchase request.",
+          details: parsed.error.issues,
+        });
+        return;
+      }
+
+      const accessToken = req.accessToken;
+      const oidcSub = req.oidcSub;
+      if (!accessToken || !oidcSub) {
+        res.status(401).json({
+          success: false,
+          error: "TOKEN_INVALID",
+          message: "Missing authenticated session.",
+        });
+        return;
+      }
+
+      const result = await deps.platformShopService.purchaseCoinPack({
+        oidcSub,
+        accessToken,
+        packKey: parsed.data.packKey,
+        requestId: parsed.data.requestId,
+      });
+
+      switch (result.status) {
+        case "ok":
+          res.status(200).json({
+            success: true,
+            packKey: result.packKey,
+            gameCoins: result.gameCoins,
+            chargedAmount: result.chargedAmount,
+            remainingPoints: result.remainingPoints,
           });
           return;
         case "insufficient_points":

@@ -286,4 +286,115 @@ describe("Platform shop & AdMob SSV endpoints", () => {
     expect(rBad.body.error).toBe("INVALID_SIGNATURE");
     expect(forwardedUrls).toHaveLength(1);
   });
+
+  it("purchases a local game coin pack successfully using server-side deduct key", async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe("https://auth.togu.co.id/api/point-deduct");
+      const headers = init?.headers as Record<string, string>;
+      expect(headers["X-Point-Deduct-Key"]).toBe("secret-deduct-key");
+      expect(headers["Authorization"]).toBe("Bearer my-access-token");
+      const body = JSON.parse(String(init?.body));
+      expect(body.amount).toBe(25);
+      expect(body.description).toContain("150 Game Coins");
+      return new Response(
+        JSON.stringify({ success: true, data: { point: 475 } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const saveService = makeFakeSaveStore(["basic"]);
+    const app = createApp({
+      saveService,
+      verifyToken: makeTestAuthMiddleware(),
+      rateLimiter: (_req, _res, next) => next(),
+      checkHealth: async () => true,
+      platformShopService: new PlatformShopService({
+        saveService,
+        pointDeductKey: "secret-deduct-key",
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      }),
+      admobSsvService: new AdmobSsvService(),
+    });
+
+    const res = await request(app)
+      .post("/v1/mosquito-attack/shop/purchase-coins")
+      .set("Authorization", "Bearer my-access-token")
+      .send({
+        packKey: "coins_medium",
+        requestId: "550e8400-e29b-41d4-a716-446655440010",
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      success: true,
+      packKey: "coins_medium",
+      gameCoins: 150,
+      chargedAmount: 25,
+      remainingPoints: 475,
+    });
+  });
+
+  it("handles insufficient points, validation errors, and unconfigured key for coin packs", async () => {
+    const fetchInsufficient = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ success: false, message: "Insufficient points" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const saveService = makeFakeSaveStore(["basic"]);
+    const appInsufficient = createApp({
+      saveService,
+      verifyToken: makeTestAuthMiddleware(),
+      rateLimiter: (_req, _res, next) => next(),
+      checkHealth: async () => true,
+      platformShopService: new PlatformShopService({
+        saveService,
+        pointDeductKey: "secret-deduct-key",
+        fetchImpl: fetchInsufficient as unknown as typeof fetch,
+      }),
+      admobSsvService: new AdmobSsvService(),
+    });
+
+    const r1 = await request(appInsufficient)
+      .post("/v1/mosquito-attack/shop/purchase-coins")
+      .set("Authorization", "Bearer tok")
+      .send({
+        packKey: "coins_large",
+        requestId: "550e8400-e29b-41d4-a716-446655440011",
+      });
+    expect(r1.status).toBe(400);
+    expect(r1.body.error).toBe("INSUFFICIENT_PLATFORM_COINS");
+
+    const rBadPack = await request(appInsufficient)
+      .post("/v1/mosquito-attack/shop/purchase-coins")
+      .set("Authorization", "Bearer tok")
+      .send({
+        packKey: "coins_mega",
+        requestId: "550e8400-e29b-41d4-a716-446655440012",
+      });
+    expect(rBadPack.status).toBe(400);
+    expect(rBadPack.body.error).toBe("VALIDATION_ERROR");
+
+    const appUnconfigured = createApp({
+      saveService,
+      verifyToken: makeTestAuthMiddleware(),
+      rateLimiter: (_req, _res, next) => next(),
+      checkHealth: async () => true,
+      platformShopService: new PlatformShopService({
+        saveService,
+        pointDeductKey: "",
+      }),
+      admobSsvService: new AdmobSsvService(),
+    });
+
+    const rUnconf = await request(appUnconfigured)
+      .post("/v1/mosquito-attack/shop/purchase-coins")
+      .set("Authorization", "Bearer tok")
+      .send({
+        packKey: "coins_small",
+        requestId: "550e8400-e29b-41d4-a716-446655440013",
+      });
+    expect(rUnconf.status).toBe(503);
+    expect(rUnconf.body.error).toBe("POINT_DEDUCT_UNCONFIGURED");
+  });
 });
